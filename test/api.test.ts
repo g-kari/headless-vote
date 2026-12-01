@@ -393,3 +393,33 @@ describe("API key rotation", () => {
     expect(newRes.status).toBe(200);
   });
 });
+
+describe("browser editor revision guard", () => {
+  it("preserves the first edit when an older tab tries to save", async () => {
+    const tenant = await createTenant("Synthetic two-tab editor");
+    const poll = await createPoll(tenant);
+    const url = `${BASE}/api/v1/tenants/${tenant.id}/polls/${poll.id}`;
+    const initial = await env.DB.prepare("SELECT revision FROM polls WHERE id = ?")
+      .bind(poll.id).first<{ revision: string }>();
+    expect(initial?.revision).toBeTruthy();
+    const save = (body: Record<string, unknown>) => SELF.fetch(url, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${tenant.apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    expect((await save({ question: "First tab", expected_revision: initial?.revision })).status).toBe(200);
+    const stale = await save({ question: "Stale second tab", expected_revision: initial?.revision });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "STALE_POLL_EDITOR" } });
+    const row = await env.DB.prepare("SELECT question FROM polls WHERE id = ?")
+      .bind(poll.id).first<{ question: string }>();
+    expect(row?.question).toBe("First tab");
+
+    // Existing clients are not required to send a page revision.
+    expect((await save({ question: "Existing API client" })).status).toBe(200);
+  });
+});
