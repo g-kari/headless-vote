@@ -807,6 +807,14 @@ api.patch("/tenants/:tenantId/polls/:pollId", async (c) => {
     throw conflict("POLL_CLOSED", "A closed poll can no longer be edited");
   }
   const body = await jsonBody(c);
+  // Browser editors opt in with the revision rendered alongside the form.
+  // Other clients may omit it and keep the existing compare-on-write behavior.
+  if (Object.hasOwn(body, "expected_revision")) {
+    const expected = reqString(body, "expected_revision", { max: 128 });
+    if (expected !== poll.revision) {
+      throw conflict("STALE_POLL_EDITOR", "The poll has changed since this editor was opened.");
+    }
+  }
   const question =
     body["question"] !== undefined
       ? reqString(body, "question", { max: 300 })

@@ -1213,11 +1213,12 @@ ui.post("/admin/account/delete", async (c) => {
 /* Poll form (new / edit)                                              */
 /* ------------------------------------------------------------------ */
 
-function pollFormScript(tenantId: string, pollId: string | null, nonce: string): string {
+function pollFormScript(tenantId: string, pollId: string | null, revision: string | null, nonce: string): string {
   const code = `
 (() => {
 const TENANT = ${safeJsonForScript(tenantId)};
 const POLL_ID = ${safeJsonForScript(pollId)};
+const POLL_REVISION = ${safeJsonForScript(revision)};
 const questionsEl = document.getElementById('questions');
 const errorEl = document.getElementById('form-error');
 const OPTION_KINDS = ['single', 'multiple', 'ranking', 'score', 'allocation'];
@@ -2116,6 +2117,7 @@ async function submitPoll(ev) {
       closes_at: document.getElementById('closes-at').value ? new Date(document.getElementById('closes-at').value).toISOString() : null,
       questions,
     };
+    if (POLL_ID) payload.expected_revision = POLL_REVISION;
     payload.reminder_enabled = document.getElementById('reminder-enabled').checked;
     payload.reminder_lead_hours = Number(document.getElementById('reminder-lead').value) || 24;
     const passphraseValue = document.getElementById('passphrase').value;
@@ -2135,6 +2137,10 @@ async function submitPoll(ev) {
     if (res.status === 408 || res.status >= 500) throw new Error('unconfirmed');
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (res.status === 409 && data.error?.code === 'STALE_POLL_EDITOR') {
+        showServerError('この画面を開いた後に投票が更新されました。変更は上書きしていません。入力は残っています。別のタブで最新の編集画面を開き、必要な変更を移してください。');
+        return;
+      }
       showServerError((data.error && data.error.message) || '保存に失敗しました', data.error && data.error.details);
       return;
     }
@@ -2296,7 +2302,7 @@ function pollFormBody(opts: {
     </form>
     </section>
     <script type="application/json" id="poll-seed">${seed}</script>
-    ${pollFormScript(opts.tenantId, p?.id ?? null, opts.nonce)}`;
+    ${pollFormScript(opts.tenantId, p?.id ?? null, p?.revision ?? null, opts.nonce)}`;
 }
 
 ui.get("/admin/workspaces/:tenantId/polls/new", async (c) => {

@@ -21,12 +21,12 @@ function setup(fetch) {
 function setupSave({pollId = '', fetch, upload = async () => {}}) {
   const button = {disabled:false};
   const form = {dataset:{}, inert:false, querySelector:()=>button};
-  const state = {calls:0, errors:[], records:[], messages:[], methods:[]};
+  const state = {calls:0, errors:[], records:[], messages:[], methods:[], payloads:[]};
   const elements = {'poll-form':form, question:{value:'Synthetic draft'}, description:{value:'Keep me'}};
   const nodes = {getElementById:(id)=>elements[id] || {value:'', checked:false}, querySelector:()=>({value:'token'})};
-  const scope = {document:nodes, TENANT:'fixture', POLL_ID:pollId, validateForm:()=>[], uploadFrom:upload,
+  const scope = {document:nodes, TENANT:'fixture', POLL_ID:pollId, POLL_REVISION:pollId ? "fixture-revision" : null, validateForm:()=>[], uploadFrom:upload,
     showServerError:message=>state.messages.push(message), errorEl:{style:{}}, window:{scrollTo(){}}, location:{href:''},
-    fetch:async (url, request)=>{state.calls++;state.methods.push(request.method);return fetch(state);}};
+    fetch:async (url, request)=>{state.calls++;state.methods.push(request.method);state.payloads.push(JSON.parse(request.body));return fetch(state);}};
   const start=src.indexOf("const pollForm = document.getElementById('poll-form');");
   const end=src.indexOf("pollForm.addEventListener('submit', submitPoll);",start);
   assert.ok(start>=0 && end>start);
@@ -76,6 +76,18 @@ async function checkSaveSubmissions() {
   assert.deepEqual(existing.state.methods,['PATCH']);
   assert.equal(existing.button.disabled,false);
   assert.match(existing.state.messages[0],/確認できません/);
+  assert.equal(existing.state.payloads[0].expected_revision, 'fixture-revision');
+  assert.equal('expected_revision' in rejected.state.payloads[0], false);
+
+  const stale=setupSave({pollId:'existing',fetch:async()=>({ok:false,status:409,
+    json:async()=>({error:{code:'STALE_POLL_EDITOR'}})})});
+  stale.question.value='Retain this edit';
+  await stale.submit();
+  assert.equal(stale.question.value,'Retain this edit');
+  assert.equal(stale.form.inert,false);
+  assert.equal(stale.location.href,'');
+  assert.match(stale.state.messages[0],/変更は上書きしていません/);
+
 }
 (async()=>{
   await checkSaveSubmissions();
